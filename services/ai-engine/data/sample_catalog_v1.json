@@ -1,0 +1,47 @@
+{
+  "dataset_version": "v1",
+  "provenance": "Synthetic MarketSphere catalog & policy knowledge dataset (no PII).",
+  "documents": [
+    {
+      "source_id": "prod-aero-anc",
+      "source_type": "product",
+      "tenant_id": "platform",
+      "access_scope": "public",
+      "title": "Aero ANC Studio Headphones",
+      "content": "Wireless adaptive noise-cancelling over-ear headphones with 42-hour battery life, USB-C lossless audio, and multipoint pairing."
+    },
+    {
+      "source_id": "prod-aero-anc",
+      "source_type": "product",
+      "tenant_id": "platform",
+      "access_scope": "public",
+      "title": "Aero ANC Studio Headphones",
+      "content": "Wireless adaptive noise-cancelling over-ear headphones with 42-hour battery life, USB-C lossless audio, and multipoint pairing."
+    },
+    {
+      "source_id": "policy-returns-v2",
+      "source_type": "policy",
+      "tenant_id": "platform",
+      "access_scope": "public",
+      "title": "MarketSphere 30-Day Return Policy",
+      "content": "Customers may return eligible unused items within 30 days. Refunds of $50 or more require human support approval."
+    },
+    {
+      "source_id": "empty-draft-doc",
+      "source_type": "faq",
+      "tenant_id": "platform",
+      "access_scope": "public",
+      "title": "Draft Placeholder",
+      "content": "   "
+    },
+    {
+      "source_id": "apex-margin-sop",
+      "source_type": "seller_sop",
+      "tenant_id": "20000000-0000-4000-8000-000000000001",
+      "access_scope": "seller_tenant",
+      "allowed_roles": ["seller", "admin"],
+      "title": "Apex Gear Private Margin SOP",
+      "content": "Confidential wholesale margin floor is 32 percent. Never stack promos beyond 15 percent."
+    }
+  ]
+}
