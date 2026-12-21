@@ -1,0 +1,24 @@
+{
+  "name": "marketsphere",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MarketSphere — Multi-Vendor Commerce, Inventory & Order Platform (Project 04)",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace apps/api run dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "test:api": "npm --workspace apps/api test",
+    "test:web": "npm --workspace apps/web test",
+    "lint": "npm --workspace apps/api run lint && npm --workspace apps/web run lint",
+    "typecheck": "npm --workspace apps/api run typecheck && npm --workspace apps/web run typecheck",
+    "migrate": "npm --workspace apps/api run migrate",
+    "seed": "npm --workspace apps/api run seed"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

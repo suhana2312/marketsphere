@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Builds & caches
+.next/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+
+# Local databases & runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+uploads/
+logs/
+*.log
+tmp/
+
+# Secrets & environment files (never commit real secrets!)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.staging
+.env.production
+*.pem
+*.key
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test reports
+playwright-report/
+test-results/
+eval-results/*.tmp
