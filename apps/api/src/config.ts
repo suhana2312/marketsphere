@@ -51,7 +51,7 @@ export function loadConfig(): AppConfig {
   return {
     nodeEnv,
     appEnv: process.env.APP_ENV || (nodeEnv === 'test' ? 'test' : 'local'),
-    apiPort: Number(process.env.API_PORT || 4000),
+    apiPort: Number(process.env.PORT || process.env.API_PORT || 4000),
     webOrigin: process.env.WEB_ORIGIN || 'http://localhost:3000',
     logLevel: process.env.LOG_LEVEL || (nodeEnv === 'test' ? 'error' : 'info'),
     requestIdHeader: (process.env.REQUEST_ID_HEADER || 'x-request-id').toLowerCase(),
@@ -76,7 +76,11 @@ export function loadConfig(): AppConfig {
     shippingWebhookSecret:
       process.env.SHIPPING_WEBHOOK_SECRET || generateDevSecret('SHIPPING_WEBHOOK_SECRET'),
     aiEnabled: process.env.AI_ENABLED !== 'false',
-    aiEngineUrl: process.env.AI_ENGINE_URL || 'http://localhost:8000',
+    aiEngineUrl: (() => {
+      const raw = (process.env.AI_ENGINE_URL || 'http://localhost:8000').trim();
+      if (raw.startsWith('http://') || raw.startsWith('https://')) return raw.replace(/\/+$/, '');
+      return `http://${raw}`.replace(/\/+$/, '');
+    })(),
     aiInternalToken: process.env.AI_INTERNAL_TOKEN || generateDevSecret('AI_INTERNAL_TOKEN'),
     aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS || 8000),
     activePromptVersion: process.env.ACTIVE_PROMPT_VERSION || 'v2',

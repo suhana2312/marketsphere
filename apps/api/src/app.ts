@@ -27,7 +27,13 @@ export function createApp(db: MarketDatabase, config: AppConfig): AppContext {
   app.use(helmet());
   app.use(
     cors({
-      origin: config.webOrigin === '*' ? true : [config.webOrigin, 'http://localhost:3000'],
+      origin:
+        config.webOrigin === '*'
+          ? true
+          : [
+              ...config.webOrigin.split(',').map((s) => s.trim()).filter(Boolean),
+              'http://localhost:3000',
+            ],
       credentials: true,
     }),
   );
