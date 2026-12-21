@@ -2,6 +2,23 @@
 
 > **Project 04 (Advanced / Very Difficult)** — Full implementation covering all **15 mandatory assessments**, **AI & Agentic Engineering extensions**, and the **Domain-Specific Capstone Challenge** (concurrent last-item oversell protection + duplicate payment webhook deduplication).
 
+## Live Deployment
+
+| Service | Live URL |
+|---------|----------|
+| **Storefront (Main App)** | https://marketsphere-web-uumm.onrender.com |
+| **Seller & Inventory Portal** | https://marketsphere-web-uumm.onrender.com/seller |
+| **Admin & AI Governance Dashboard** | https://marketsphere-web-uumm.onrender.com/admin |
+| **Orders, Tracking & Returns** | https://marketsphere-web-uumm.onrender.com/orders |
+| **Cart & Atomic Checkout** | https://marketsphere-web-uumm.onrender.com/cart |
+| **Login / Register (Demo Quick-Fill)** | https://marketsphere-web-uumm.onrender.com/login |
+| **Last-Item Concurrency Demo Product** | https://marketsphere-web-uumm.onrender.com/products/pulse-reference-speaker-limited |
+| **Express Commerce API** | https://marketsphere-api-uumm.onrender.com/health *(catalog: `/api/v1/products`)* |
+| **FastAPI AI / Pricing / Agent Docs** | https://marketsphere-ai-engine-uumm.onrender.com/docs |
+| **15-Assessment Compliance Report** | [`docs/assessment-compliance.md`](docs/assessment-compliance.md) |
+
+> *Note: Hosted on Render free tier — the first request after inactivity may take ~30–50 seconds to wake up.*
+
 ## Quick Start (Zero-Dependency Local Mode)
 
 ### Prerequisites
