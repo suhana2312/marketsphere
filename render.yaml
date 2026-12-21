@@ -1,0 +1,78 @@
+services:
+  - type: web
+    name: marketsphere-ai-engine
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./services/ai-engine/Dockerfile
+    dockerContext: ./services/ai-engine
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AI_ENABLED
+        value: "true"
+      - key: LLM_PROVIDER
+        value: mock
+      - key: LLM_MODEL
+        value: mock-marketsphere-v1
+      - key: ACTIVE_PROMPT_VERSION
+        value: v2
+      - key: AI_INTERNAL_TOKEN
+        generateValue: true
+
+  - type: web
+    name: marketsphere-api
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - key: DB_DRIVER
+        value: sqlite
+      - key: SQLITE_DB_PATH
+        value: /app/data/marketsphere.db
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: SHIPPING_WEBHOOK_SECRET
+        generateValue: true
+      - key: AI_INTERNAL_TOKEN
+        fromService:
+          type: web
+          name: marketsphere-ai-engine
+          envVarKey: AI_INTERNAL_TOKEN
+      - key: AI_ENGINE_URL
+        fromService:
+          type: web
+          name: marketsphere-ai-engine
+          property: hostport
+      - key: AI_ENABLED
+        value: "true"
+      - key: WEB_ORIGIN
+        value: "*"
+
+  - type: web
+    name: marketsphere-web
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    envVars:
+      - key: NEXT_PUBLIC_AI_ENABLED
+        value: "true"
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false

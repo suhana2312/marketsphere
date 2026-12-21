@@ -12,7 +12,7 @@ seedDatabase(db);
 const { app, logger, metrics } = createApp(db, config);
 const inventory = new InventoryService(db);
 
-const server = app.listen(config.apiPort, () => {
+const server = app.listen(config.apiPort, '0.0.0.0', () => {
   logger.info('server_started', {
     port: config.apiPort,
     env: config.appEnv,
