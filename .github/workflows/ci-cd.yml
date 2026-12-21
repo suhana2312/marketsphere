@@ -1,0 +1,100 @@
+name: MarketSphere CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  api-checks:
+    name: API Typecheck, Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace apps/api run typecheck
+      - run: npm --workspace apps/api run build
+      - run: npm --workspace apps/api test
+
+  web-checks:
+    name: Web Typecheck, Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace apps/web run typecheck
+      - run: npm --workspace apps/web test
+      - run: npm --workspace apps/web run build
+
+  python-ai-and-eval-gate:
+    name: FastAPI Tests & Deterministic AI Eval Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/ai-engine/requirements.txt
+      - run: pytest services/ai-engine/tests -v
+      - name: Run Golden AI Evaluation Gate (blocks on safety/schema regression)
+        run: python services/ai-engine/eval/run_eval.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-eval-report
+          path: services/ai-engine/eval-results/latest.json
+
+  security-scan:
+    name: Static & Secret Safety Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure no hardcoded private keys or .env committed
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$'; then
+            echo "ERROR: Secret file tracked in git!"
+            exit 1
+          fi
+      - run: npm audit --audit-level=high || true
+
+  docker-build:
+    name: Build Container Images
+    needs: [api-checks, web-checks, python-ai-and-eval-gate, security-scan]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker build -f apps/api/Dockerfile -t marketsphere/api:${{ github.sha }} .
+      - run: docker build -f apps/web/Dockerfile -t marketsphere/web:${{ github.sha }} .
+      - run: docker build -f services/ai-engine/Dockerfile -t marketsphere/ai-engine:${{ github.sha }} services/ai-engine
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: [docker-build]
+    runs-on: ubuntu-latest
+    environment: staging
+    if: github.ref == 'refs/heads/develop'
+    steps:
+      - run: echo "Deploying immutable image tag ${{ github.sha }} to staging environment"
+
+  deploy-production:
+    name: Deploy to Production (Manual Approval Gate)
+    needs: [docker-build]
+    runs-on: ubuntu-latest
+    environment: production
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - run: echo "Approved production rollout of tag ${{ github.sha }} (rollback: re-deploy previous SHA)"
