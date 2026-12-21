@@ -429,4 +429,146 @@ describe('MarketSphere Commerce, Security, Capstone & AI Suite', () => {
     expect(cat.status).toBe(200);
     expect(cat.body.data.length).toBeGreaterThan(0);
   });
+
+  it('supports cart quantity updates, pagination across 12 products, and pricing preview', async () => {
+    const alice = await login(env.app, 'alice@customer.example');
+
+    const page1 = await request(env.app).get('/api/v1/products?page=1&limit=8');
+    const page2 = await request(env.app).get('/api/v1/products?page=2&limit=8');
+    expect(page1.body.data.length).toBe(8);
+    expect(page2.body.data.length).toBe(4);
+    expect(page1.body.meta.total).toBe(12);
+    expect(page1.body.meta.totalPages).toBe(2);
+
+    const sellers = await request(env.app).get('/api/v1/sellers');
+    expect(sellers.status).toBe(200);
+    expect(sellers.body.data.length).toBe(2);
+
+    const add = await request(env.app)
+      .post('/api/v1/cart/items')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ variantId: SEED_IDS.variants.hpBlack, qty: 1 });
+    expect(add.status).toBe(201);
+
+    const upd = await request(env.app)
+      .patch(`/api/v1/cart/items/${SEED_IDS.variants.hpBlack}`)
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ qty: 2 });
+    expect(upd.status).toBe(200);
+    expect(upd.body.data.qty).toBe(2);
+
+    const preview = await request(env.app)
+      .post('/api/v1/pricing/preview')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ items: [{ variantId: SEED_IDS.variants.hpBlack, qty: 2 }], promotionCode: 'WELCOME10' });
+    expect(preview.status).toBe(200);
+    expect(preview.body.data.subtotal_cents).toBe(49800);
+    expect(preview.body.data.discount_cents).toBe(4980);
+  });
+
+  it('runs end-to-end sandbox pay, shipment callback, return decision, seller ledger isolation, and admin promotions/settlements', async () => {
+    const alice = await login(env.app, 'alice@customer.example');
+    const apex = await login(env.app, 'maya@apexgear.example');
+    const nordic = await login(env.app, 'erik@nordichome.example');
+    const admin = await login(env.app, 'admin@marketsphere.example');
+
+    // SECURITY: Nordic MUST NOT read Apex's stock ledger
+    const ledgerBlock = await request(env.app)
+      .get(`/api/v1/inventory/ledger/${SEED_IDS.variants.hpBlack}`)
+      .set('Authorization', `Bearer ${nordic.accessToken}`);
+    expect(ledgerBlock.status).toBe(403);
+
+    // Checkout + Sandbox Payment Capture (via real HMAC webhook flow)
+    const chk = await request(env.app)
+      .post('/api/v1/checkout')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .set('Idempotency-Key', 'e2e-sbx-pay-1')
+      .send({ items: [{ variantId: SEED_IDS.variants.hpBlack, qty: 1 }], shippingAddress: SAMPLE_ADDRESS });
+    expect(chk.status).toBe(201);
+    const orderId = chk.body.data.id;
+
+    const paid = await request(env.app)
+      .post(`/api/v1/orders/${orderId}/pay-sandbox`)
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ outcome: 'captured' });
+    expect(paid.status).toBe(200);
+    expect(paid.body.data.orderStatus).toBe('paid');
+
+    // SECURITY: Nordic cannot ship Apex's order
+    const shipBlock = await request(env.app)
+      .post(`/api/v1/orders/${orderId}/shipments`)
+      .set('Authorization', `Bearer ${nordic.accessToken}`)
+      .send({});
+    expect(shipBlock.status).toBe(403);
+
+    // Apex creates shipment + delivers via HMAC callback
+    const ship = await request(env.app)
+      .post(`/api/v1/orders/${orderId}/shipments`)
+      .set('Authorization', `Bearer ${apex.accessToken}`)
+      .send({});
+    expect(ship.status).toBe(201);
+
+    const deliver = await request(env.app)
+      .post(`/api/v1/shipments/${ship.body.data.id}/callback-sandbox`)
+      .set('Authorization', `Bearer ${apex.accessToken}`)
+      .send({ status: 'delivered' });
+    expect(deliver.status).toBe(200);
+
+    // Customer submits return -> Seller approves
+    const detail = await request(env.app)
+      .get(`/api/v1/orders/${orderId}`)
+      .set('Authorization', `Bearer ${alice.accessToken}`);
+    const orderItemId = detail.body.data.items[0].id;
+
+    const ret = await request(env.app)
+      .post(`/api/v1/orders/${orderId}/returns`)
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ orderItemId, qty: 1, reason: 'Left earcup rattle detected' });
+    expect(ret.status).toBe(201);
+
+    const approveRet = await request(env.app)
+      .post(`/api/v1/returns/${ret.body.data.id}/decision`)
+      .set('Authorization', `Bearer ${apex.accessToken}`)
+      .send({ status: 'approved', note: 'Approved RMA' });
+    expect(approveRet.status).toBe(200);
+    expect(approveRet.body.data.status).toBe('approved');
+
+    // Admin creates promo + generates & pays settlement
+    const newPromo = await request(env.app)
+      .post('/api/v1/admin/promotions')
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({ code: 'AUDIT15', title: '15% Audit Promo', discountType: 'percentage', discountValue: 15, minSubtotalCents: 2000 });
+    expect(newPromo.status).toBe(201);
+
+    const settle = await request(env.app)
+      .post('/api/v1/admin/settlements/generate')
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({ sellerId: SEED_IDS.sellers.apex });
+    expect(settle.status).toBe(201);
+
+    const markPaid = await request(env.app)
+      .post(`/api/v1/admin/settlements/${settle.body.data.id}/pay`)
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({});
+    expect(markPaid.status).toBe(200);
+    expect(markPaid.body.data.status).toBe('paid');
+
+    // Sandbox payment failure releases stock automatically
+    const failOrder = await request(env.app)
+      .post('/api/v1/checkout')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .set('Idempotency-Key', 'e2e-sbx-fail-1')
+      .send({ items: [{ variantId: SEED_IDS.variants.lastItemSpeaker, qty: 1 }], shippingAddress: SAMPLE_ADDRESS });
+    expect(failOrder.status).toBe(201);
+
+    const failed = await request(env.app)
+      .post(`/api/v1/orders/${failOrder.body.data.id}/pay-sandbox`)
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ outcome: 'failed' });
+    expect(failed.status).toBe(200);
+    expect(failed.body.data.orderStatus).toBe('cancelled');
+
+    const lastProd = await request(env.app).get('/api/v1/products/pulse-reference-speaker-limited');
+    expect(lastProd.body.data.variants[0].availableQty).toBe(1);
+  });
 });

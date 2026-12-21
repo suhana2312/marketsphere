@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
     "migrate": "tsx src/db/migrate.ts",
-    "seed": "tsx src/db/seed.ts",
+    "migrate:pg": "tsx src/db/pg-migrate.ts",
+    "seed": "tsx src/db/seed-cli.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

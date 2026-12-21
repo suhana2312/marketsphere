@@ -39,6 +39,10 @@ export const SEED_IDS = {
     deskMat: '50000000-0000-4000-8000-000000000006',
     smartWatch: '50000000-0000-4000-8000-000000000007',
     standingDesk: '50000000-0000-4000-8000-000000000008',
+    usbDock: '50000000-0000-4000-8000-000000000009',
+    studioMic: '50000000-0000-4000-8000-000000000010',
+    ceramicMug: '50000000-0000-4000-8000-000000000011',
+    yogaMat: '50000000-0000-4000-8000-000000000012',
   },
   variants: {
     hpBlack: '60000000-0000-4000-8000-000000000001',
@@ -51,6 +55,10 @@ export const SEED_IDS = {
     deskMatWool: '60000000-0000-4000-8000-000000000008',
     watchSlate: '60000000-0000-4000-8000-000000000009',
     deskOak: '60000000-0000-4000-8000-000000000010',
+    usbDockTb4: '60000000-0000-4000-8000-000000000011',
+    studioMicXlr: '60000000-0000-4000-8000-000000000012',
+    ceramicMugSet: '60000000-0000-4000-8000-000000000013',
+    yogaMatCork: '60000000-0000-4000-8000-000000000014',
   },
   promotions: {
     welcome10: '70000000-0000-4000-8000-000000000001',
@@ -350,6 +358,70 @@ export function seedDatabase(db: MarketDatabase): void {
       reviews: 34,
       variants: [
         { id: SEED_IDS.variants.deskOak, sku: 'NRD-DSK-OAK-60', title: 'Natural Oak 60x30"', attrs: { width: '60in', wood: 'Oak' }, priceCents: 74900, compareAt: 84900, warehouseId: SEED_IDS.warehouses.nordicWest, stock: 5 },
+      ],
+    });
+
+    addProduct({
+      id: SEED_IDS.products.usbDock,
+      sellerId: SEED_IDS.sellers.apex,
+      categoryId: SEED_IDS.categories.electronics,
+      slug: 'nova-thunderbolt-4-pro-dock',
+      title: 'Nova Thunderbolt 4 Pro Dock',
+      description: '14-port Thunderbolt 4 hub with 96W laptop charging, dual 4K60Hz display output, 2.5GbE Ethernet, and UHS-II SD reader.',
+      brand: 'ApexGear',
+      imageUrl: 'https://images.unsplash.com/photo-1591799264318-7e6ef8ddb7ea?w=800&q=80',
+      rating: 4.7,
+      reviews: 41,
+      variants: [
+        { id: SEED_IDS.variants.usbDockTb4, sku: 'APX-DCK-TB4-01', title: 'Space Grey Aluminum', attrs: { ports: '14' }, priceCents: 21900, compareAt: 25900, warehouseId: SEED_IDS.warehouses.apexEast, stock: 19 },
+      ],
+    });
+
+    addProduct({
+      id: SEED_IDS.products.studioMic,
+      sellerId: SEED_IDS.sellers.apex,
+      categoryId: SEED_IDS.categories.audio,
+      slug: 'vocalis-dynamic-usb-xlr-mic',
+      title: 'Vocalis Dynamic USB/XLR Microphone',
+      description: 'Broadcast-grade cardioid dynamic microphone with dual USB-C/XLR output, built-in shock mount, and zero-latency headphone monitoring.',
+      brand: 'ApexAudio',
+      imageUrl: 'https://images.unsplash.com/photo-1590602847861-f357a9332bbc?w=800&q=80',
+      rating: 4.8,
+      reviews: 73,
+      variants: [
+        { id: SEED_IDS.variants.studioMicXlr, sku: 'APX-MIC-DYN-01', title: 'Matte Black', attrs: { interface: 'USB-C/XLR' }, priceCents: 14900, warehouseId: SEED_IDS.warehouses.apexEast, stock: 26 },
+      ],
+    });
+
+    addProduct({
+      id: SEED_IDS.products.ceramicMug,
+      sellerId: SEED_IDS.sellers.nordic,
+      categoryId: SEED_IDS.categories.home,
+      slug: 'stoneware-espresso-mug-set',
+      title: 'Stoneware Espresso Mug Set (4-Pack)',
+      description: 'Hand-glazed matte ceramic espresso cups fired at 1280°C for superior heat retention. Dishwasher and microwave safe.',
+      brand: 'NordicHome',
+      imageUrl: 'https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=800&q=80',
+      rating: 4.6,
+      reviews: 58,
+      variants: [
+        { id: SEED_IDS.variants.ceramicMugSet, sku: 'NRD-MUG-STN-04', title: 'Oat & Slate Set', attrs: { count: '4' }, priceCents: 4800, warehouseId: SEED_IDS.warehouses.nordicWest, stock: 38 },
+      ],
+    });
+
+    addProduct({
+      id: SEED_IDS.products.yogaMat,
+      sellerId: SEED_IDS.sellers.nordic,
+      categoryId: SEED_IDS.categories.fitness,
+      slug: 'terra-natural-cork-training-mat',
+      title: 'Terra Natural Cork Training Mat',
+      description: 'Antimicrobial high-density cork yoga and mobility mat with natural rubber grip base and etched alignment guides.',
+      brand: 'NordicHome',
+      imageUrl: 'https://images.unsplash.com/photo-1601925260368-ae2f83cf8b7f?w=800&q=80',
+      rating: 4.7,
+      reviews: 39,
+      variants: [
+        { id: SEED_IDS.variants.yogaMatCork, sku: 'NRD-YGM-CRK-06', title: '6mm Natural Cork', attrs: { thickness: '6mm' }, priceCents: 8900, warehouseId: SEED_IDS.warehouses.nordicWest, stock: 21 },
       ],
     });
 

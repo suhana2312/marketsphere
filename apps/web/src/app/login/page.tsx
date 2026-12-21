@@ -17,23 +17,31 @@ const DEMO_ACCOUNTS = [
 export default function LoginPage() {
   const router = useRouter();
   const { setSession } = useAuth();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<'customer' | 'seller'>('customer');
   const [email, setEmail] = useState('alice@customer.example');
   const [password, setPassword] = useState('Password123!');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function submit(e: React.FormEvent, targetEmail = email, targetPassword = password) {
+  async function submit(e: React.FormEvent, targetEmail = email, targetPassword = password, targetMode = mode) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
+      const path = targetMode === 'register' ? '/auth/register' : '/auth/login';
+      const body =
+        targetMode === 'register'
+          ? { email: targetEmail, password: targetPassword, fullName: fullName.trim(), role }
+          : { email: targetEmail, password: targetPassword };
       const res = await apiFetch<{
         accessToken: string;
         refreshToken: string;
         user: UserProfile;
-      }>('/auth/login', {
+      }>(path, {
         method: 'POST',
-        body: JSON.stringify({ email: targetEmail, password: targetPassword }),
+        body: JSON.stringify(body),
       });
       setSession(res.data.accessToken, res.data.refreshToken, res.data.user);
       router.push(
@@ -53,12 +61,59 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-8">
       <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-extrabold text-slate-900">Sign in to MarketSphere</h1>
+        <div className="mb-6 flex gap-2 rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => { setMode('login'); setError(null); }}
+            className={`flex-1 rounded-lg py-2 text-sm font-bold transition ${mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('register'); setEmail(''); setPassword(''); setError(null); }}
+            className={`flex-1 rounded-lg py-2 text-sm font-bold transition ${mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+          >
+            Create Account
+          </button>
+        </div>
+
+        <h1 className="text-2xl font-extrabold text-slate-900">
+          {mode === 'login' ? 'Sign in to MarketSphere' : 'Create your MarketSphere account'}
+        </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Synthetic evaluation accounts use password <code className="font-mono font-semibold">Password123!</code>
+          {mode === 'login'
+            ? <>Synthetic evaluation accounts use password <code className="font-mono font-semibold">Password123!</code></>
+            : 'Register as a customer or seller (new sellers can submit onboarding applications).'}
         </p>
 
-        <form onSubmit={submit} className="mt-6 space-y-4">
+        <form onSubmit={(e) => submit(e)} className="mt-6 space-y-4">
+          {mode === 'register' && (
+            <>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Account Role</label>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as 'customer' | 'seller')}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                >
+                  <option value="customer">Customer</option>
+                  <option value="seller">Seller</option>
+                </select>
+              </div>
+            </>
+          )}
           <div>
             <label className="text-xs font-semibold text-slate-600">Email</label>
             <input
@@ -74,6 +129,7 @@ export default function LoginPage() {
             <input
               type="password"
               required
+              minLength={mode === 'register' ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
@@ -85,7 +141,7 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full rounded-xl bg-brand-600 py-3 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50"
           >
-            {loading ? 'Signing in…' : 'Sign in'}
+            {loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create Account'}
           </button>
         </form>
       </div>
@@ -100,9 +156,10 @@ export default function LoginPage() {
               key={acct.email}
               type="button"
               onClick={(e) => {
+                setMode('login');
                 setEmail(acct.email);
                 setPassword('Password123!');
-                submit(e, acct.email, 'Password123!');
+                submit(e, acct.email, 'Password123!', 'login');
               }}
               className="flex flex-col rounded-xl border border-slate-200 p-3 text-left transition hover:border-brand-400 hover:bg-brand-50/40"
             >
