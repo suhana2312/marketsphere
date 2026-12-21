@@ -31,9 +31,11 @@ export async function apiFetch<T>(
 ): Promise<ApiEnvelope<T>> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
-    'content-type': 'application/json',
     ...(options.headers as Record<string, string> | undefined),
   };
+  if (options.body && !headers['content-type'] && !headers['Content-Type']) {
+    headers['content-type'] = 'application/json';
+  }
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const resp = await fetch(`${API_BASE}${path}`, {
@@ -43,7 +45,7 @@ export async function apiFetch<T>(
   });
   const json = (await resp.json().catch(() => ({
     ok: false,
-    error: { code: 'NETWORK_ERROR', message: 'Invalid server response' },
+    error: { code: 'NETWORK_ERROR', message: 'Server is starting up or returned an invalid response. Please retry.' },
   }))) as ApiEnvelope<T>;
 
   if (!resp.ok || !json.ok) {
@@ -58,3 +60,6 @@ export function formatMoney(cents: number, currency = 'USD'): string {
     currency,
   }).format((cents || 0) / 100);
 }
+
+export const FALLBACK_PRODUCT_IMAGE =
+  'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&q=80';

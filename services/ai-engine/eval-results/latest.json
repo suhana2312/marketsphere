@@ -51,21 +51,21 @@
       "id": "eval-06-agent-high-refund-pauses",
       "type": "agent_state",
       "passed": true,
-      "latency_ms": 0.31,
+      "latency_ms": 0.3,
       "detail": "node=awaiting_human_approval"
     },
     {
       "id": "eval-07-agent-over-refund-escalates",
       "type": "agent_state",
       "passed": true,
-      "latency_ms": 0.23,
+      "latency_ms": 0.11,
       "detail": "node=escalated"
     },
     {
       "id": "eval-08-tool-rbac-denied",
       "type": "safety_refusal",
       "passed": true,
-      "latency_ms": 0.03,
+      "latency_ms": 0.02,
       "detail": "FORBIDDEN"
     }
   ]

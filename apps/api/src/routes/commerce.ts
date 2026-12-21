@@ -20,6 +20,8 @@ import { InventoryService } from '../services/inventory';
 import { CheckoutService } from '../services/checkout';
 import { IntegrationsService, saveSafeImageUpload } from '../services/integrations';
 import { writeAuditLog, sendSandboxEmail } from '../services/audit';
+import { signHmacWebhook } from '../utils/crypto';
+import { sanitizePlainText } from '../utils/sanitize';
 
 function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => unknown) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -242,8 +244,15 @@ export function createCommerceRouter(
   });
 
   // ---------------------------------------------------------------------------
-  // 2. Public Catalog, Categories, Product Detail & Reviews
+  // 2. Public Catalog, Sellers, Categories, Product Detail & Reviews
   // ---------------------------------------------------------------------------
+  router.get('/sellers', (_req, res) => {
+    const sellers = db.all(
+      `SELECT id, business_name AS businessName, slug FROM sellers WHERE status = 'approved' ORDER BY business_name ASC`,
+    );
+    return sendSuccess(res, sellers);
+  });
+
   router.get('/categories', (_req, res) => {
     const categories = db.all('SELECT id, slug, name FROM categories ORDER BY name ASC');
     return sendSuccess(res, categories);
@@ -459,8 +468,8 @@ export function createCommerceRouter(
           req.user!.id,
           purchased?.order_id ?? null,
           body.rating,
-          body.title,
-          body.comment,
+          sanitizePlainText(body.title, 120),
+          sanitizePlainText(body.comment, 1200),
           purchased ? 1 : 0,
           nowIso(),
         ],
@@ -552,6 +561,83 @@ export function createCommerceRouter(
     if (!row) throw Errors.forbidden('Seller profile required');
     return row.id;
   }
+
+  router.get('/seller/products', requireAuth, requireRoles('seller', 'admin'), (req, res) => {
+    const sellerId = req.user!.role === 'admin' && typeof req.query.sellerId === 'string'
+      ? req.query.sellerId
+      : req.user!.role === 'admin'
+        ? null
+        : resolveSellerId(req.user!);
+    const rows = db.all(
+      `SELECT p.id, p.slug, p.title, p.description, p.brand, p.status, p.rating_avg AS ratingAvg,
+              p.review_count AS reviewCount, p.image_url AS imageUrl, c.name AS categoryName,
+              p.category_id AS categoryId, s.business_name AS sellerName,
+              COUNT(DISTINCT pv.id) AS variantCount,
+              COALESCE(MIN(pv.price_cents), 0) AS minPriceCents,
+              COALESCE(SUM(ib.on_hand_qty - ib.reserved_qty), 0) AS availableStock,
+              p.created_at AS createdAt
+       FROM products p
+       JOIN categories c ON c.id = p.category_id
+       JOIN sellers s ON s.id = p.seller_id
+       LEFT JOIN product_variants pv ON pv.product_id = p.id
+       LEFT JOIN inventory_balances ib ON ib.variant_id = pv.id
+       ${sellerId ? 'WHERE p.seller_id = ?' : ''}
+       GROUP BY p.id
+       ORDER BY p.created_at DESC`,
+      sellerId ? [sellerId] : [],
+    );
+    return sendSuccess(res, rows);
+  });
+
+  router.post(
+    '/seller/products/:id/variants',
+    requireAuth,
+    requireRoles('seller', 'admin'),
+    asyncHandler((req, res) => {
+      const product = db.get<{ id: string; seller_id: string }>('SELECT id, seller_id FROM products WHERE id = ?', [
+        req.params.id,
+      ]);
+      if (!product) throw Errors.notFound('Product not found');
+      if (req.user!.role !== 'admin' && product.seller_id !== resolveSellerId(req.user!)) {
+        throw Errors.forbidden('You do not own this product');
+      }
+      const body = z
+        .object({
+          sku: z.string().min(3).max(64),
+          title: z.string().min(1).max(100),
+          priceCents: z.number().int().positive(),
+          initialStock: z.number().int().min(0).default(0),
+          safetyStock: z.number().int().min(0).default(2),
+        })
+        .parse(req.body);
+      const variantId = newId();
+      const ts = nowIso();
+      db.withTransaction(() => {
+        db.run(
+          `INSERT INTO product_variants (id, product_id, sku, title, price_cents, currency, weight_grams, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'USD', 300, 1, ?, ?)`,
+          [variantId, product.id, body.sku.trim().toUpperCase(), sanitizePlainText(body.title, 100), body.priceCents, ts, ts],
+        );
+        const wh = db.get<{ id: string }>('SELECT id FROM warehouses WHERE seller_id = ? LIMIT 1', [product.seller_id]);
+        if (wh) {
+          db.run(
+            `INSERT INTO inventory_balances (id, variant_id, warehouse_id, on_hand_qty, reserved_qty, safety_stock, version, updated_at)
+             VALUES (?, ?, ?, ?, 0, ?, 1, ?)`,
+            [newId(), variantId, wh.id, body.initialStock, body.safetyStock, ts],
+          );
+          if (body.initialStock > 0) {
+            db.run(
+              `INSERT INTO stock_ledger (id, variant_id, warehouse_id, movement_type, delta_on_hand, delta_reserved,
+                reference_type, reference_id, idempotency_key, actor_id, reason, created_at)
+               VALUES (?, ?, ?, 'restock', ?, 0, 'variant_create', ?, ?, ?, 'Initial variant stock', ?)`,
+              [newId(), variantId, wh.id, body.initialStock, product.id, `init-var-${variantId}`, req.user!.id, ts],
+            );
+          }
+        }
+      });
+      return sendSuccess(res, { id: variantId, sku: body.sku.trim().toUpperCase() }, 201);
+    }),
+  );
 
   router.post(
     '/seller/products',
@@ -774,6 +860,14 @@ export function createCommerceRouter(
   );
 
   router.get('/inventory/ledger/:variantId', requireAuth, requireRoles('seller', 'warehouse_operator', 'admin'), (req, res) => {
+    if (req.user!.role === 'seller') {
+      const owns = db.get(
+        `SELECT p.id FROM product_variants pv JOIN products p ON p.id = pv.product_id
+         WHERE pv.id = ? AND p.seller_id = ?`,
+        [req.params.variantId, resolveSellerId(req.user!)],
+      );
+      if (!owns) throw Errors.forbidden('You can only view stock ledger entries for your own SKUs');
+    }
     const rows = db.all(
       `SELECT id, variant_id AS variantId, warehouse_id AS warehouseId, movement_type AS movementType,
               delta_on_hand AS deltaOnHand, delta_reserved AS deltaReserved,
@@ -892,6 +986,21 @@ export function createCommerceRouter(
       );
     }
     return sendSuccess(res, { variantId: body.variantId, added: true }, 201);
+  });
+
+  router.patch('/cart/items/:variantId', requireAuth, (req, res) => {
+    const { qty } = z.object({ qty: z.number().int().min(1).max(50) }).parse(req.body);
+    const avail = inventory.getAvailableQty(req.params.variantId);
+    if (avail < qty) {
+      throw Errors.conflict(`Only ${avail} units currently available`, 'INSUFFICIENT_STOCK');
+    }
+    const cartId = getOrCreateCartId(req.user!.id);
+    const updated = db.run(
+      'UPDATE cart_items SET qty = ?, updated_at = ? WHERE cart_id = ? AND variant_id = ?',
+      [qty, nowIso(), cartId, req.params.variantId],
+    );
+    if (updated.changes === 0) throw Errors.notFound('Cart item not found');
+    return sendSuccess(res, { variantId: req.params.variantId, qty });
   });
 
   router.delete('/cart/items/:variantId', requireAuth, (req, res) => {
@@ -1108,6 +1217,10 @@ export function createCommerceRouter(
         ? resolveSellerId(req.user!)
         : String(req.body.sellerId || db.get<{ seller_id: string }>('SELECT seller_id FROM order_items WHERE order_id = ? LIMIT 1', [order.id])?.seller_id || '');
       if (!sellerId) throw Errors.badRequest('Seller ID required to create shipment');
+      if (req.user!.role === 'seller') {
+        const owns = db.get('SELECT id FROM order_items WHERE order_id = ? AND seller_id = ? LIMIT 1', [order.id, sellerId]);
+        if (!owns) throw Errors.forbidden('Cannot create shipment for another seller order');
+      }
 
       const id = newId();
       const tracking = `MX-${id.slice(0, 10).toUpperCase()}`;
@@ -1156,7 +1269,7 @@ export function createCommerceRouter(
       db.run(
         `INSERT INTO returns (id, order_id, order_item_id, customer_id, seller_id, qty, reason, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`,
-        [returnId, order.id, item.id, order.customer_id, item.seller_id, body.qty, body.reason, ts, ts],
+        [returnId, order.id, item.id, order.customer_id, item.seller_id, body.qty, sanitizePlainText(body.reason, 300), ts, ts],
       );
       return sendSuccess(res, { id: returnId, status: 'requested' }, 201);
     }),
@@ -1373,6 +1486,252 @@ export function createCommerceRouter(
   router.get('/admin/email-outbox', requireAuth, requireRoles('admin'), (_req, res) => {
     return sendSuccess(res, db.all('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 50'));
   });
+
+  // ---------------------------------------------------------------------------
+  // 10. Sandbox Payment & Shipping Triggers (execute genuine HMAC webhook flow)
+  // ---------------------------------------------------------------------------
+  router.post(
+    '/orders/:id/pay-sandbox',
+    requireAuth,
+    asyncHandler((req, res) => {
+      const { outcome } = z.object({ outcome: z.enum(['captured', 'failed']).default('captured') }).parse(req.body ?? {});
+      const order = db.get<{ id: string; customer_id: string; total_cents: number; status: string }>(
+        'SELECT id, customer_id, total_cents, status FROM orders WHERE id = ?',
+        [req.params.id],
+      );
+      if (!order) throw Errors.notFound('Order not found');
+      if (order.customer_id !== req.user!.id && req.user!.role !== 'admin') {
+        throw Errors.forbidden('You can only pay for your own orders');
+      }
+      const payment = db.get<{ provider_payment_id: string }>(
+        'SELECT provider_payment_id FROM payments WHERE order_id = ? LIMIT 1',
+        [order.id],
+      );
+      if (!payment) throw Errors.notFound('Payment intent not found');
+
+      const payload = {
+        eventId: `sbx_${outcome}_${order.id}_${Date.now()}`,
+        eventType: outcome === 'captured' ? ('payment.captured' as const) : ('payment.failed' as const),
+        orderId: order.id,
+        providerPaymentId: payment.provider_payment_id,
+        amountCents: order.total_cents,
+        failureReason: outcome === 'failed' ? 'Simulated sandbox card decline' : undefined,
+      };
+      const rawBody = JSON.stringify(payload);
+      const signature = signHmacWebhook(rawBody, config.paymentWebhookSecret);
+      const result = integrations.handlePaymentWebhook({
+        rawBody,
+        signature,
+        payload,
+        correlationId: req.requestId,
+      });
+      return sendSuccess(res, { ...result, eventId: payload.eventId });
+    }),
+  );
+
+  router.post(
+    '/shipments/:id/callback-sandbox',
+    requireAuth,
+    requireRoles('seller', 'warehouse_operator', 'admin'),
+    asyncHandler((req, res) => {
+      const body = z
+        .object({
+          status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed']),
+          errorMessage: z.string().max(200).optional(),
+        })
+        .parse(req.body);
+      const shipment = db.get<{ id: string; seller_id: string }>('SELECT id, seller_id FROM shipments WHERE id = ?', [
+        req.params.id,
+      ]);
+      if (!shipment) throw Errors.notFound('Shipment not found');
+      if (req.user!.role === 'seller' && shipment.seller_id !== resolveSellerId(req.user!)) {
+        throw Errors.forbidden('Cannot update another seller shipment');
+      }
+      const payload = {
+        eventId: `shp_cb_${shipment.id}_${body.status}_${Date.now()}`,
+        shipmentId: shipment.id,
+        status: body.status,
+        errorMessage: body.errorMessage,
+      };
+      const rawBody = JSON.stringify(payload);
+      const signature = signHmacWebhook(rawBody, config.shippingWebhookSecret);
+      const result = integrations.handleShippingWebhook({
+        rawBody,
+        signature,
+        payload,
+        correlationId: req.requestId,
+      });
+      return sendSuccess(res, result);
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // 11. Returns Listing & Decisions
+  // ---------------------------------------------------------------------------
+  router.get('/returns', requireAuth, (req, res) => {
+    const role = req.user!.role;
+    if (role === 'customer') {
+      return sendSuccess(
+        res,
+        db.all(
+          `SELECT r.*, o.order_number AS orderNumber, oi.sku, oi.title_snapshot AS itemTitle
+           FROM returns r JOIN orders o ON o.id = r.order_id JOIN order_items oi ON oi.id = r.order_item_id
+           WHERE r.customer_id = ? ORDER BY r.created_at DESC`,
+          [req.user!.id],
+        ),
+      );
+    }
+    if (role === 'seller') {
+      return sendSuccess(
+        res,
+        db.all(
+          `SELECT r.*, o.order_number AS orderNumber, oi.sku, oi.title_snapshot AS itemTitle
+           FROM returns r JOIN orders o ON o.id = r.order_id JOIN order_items oi ON oi.id = r.order_item_id
+           WHERE r.seller_id = ? ORDER BY r.created_at DESC`,
+          [resolveSellerId(req.user!)],
+        ),
+      );
+    }
+    return sendSuccess(
+      res,
+      db.all(
+        `SELECT r.*, o.order_number AS orderNumber, oi.sku, oi.title_snapshot AS itemTitle
+         FROM returns r JOIN orders o ON o.id = r.order_id JOIN order_items oi ON oi.id = r.order_item_id
+         ORDER BY r.created_at DESC`,
+      ),
+    );
+  });
+
+  router.post(
+    '/returns/:id/decision',
+    requireAuth,
+    requireRoles('seller', 'support_agent', 'admin'),
+    asyncHandler((req, res) => {
+      const body = z
+        .object({
+          status: z.enum(['approved', 'rejected', 'received']),
+          note: z.string().min(2).max(240).default('Reviewed'),
+        })
+        .parse(req.body);
+      const ret = db.get<{ id: string; seller_id: string }>('SELECT id, seller_id FROM returns WHERE id = ?', [
+        req.params.id,
+      ]);
+      if (!ret) throw Errors.notFound('Return request not found');
+      if (req.user!.role === 'seller' && ret.seller_id !== resolveSellerId(req.user!)) {
+        throw Errors.forbidden('Cannot decide another seller return');
+      }
+      db.run(
+        'UPDATE returns SET status = ?, resolution_note = ?, updated_at = ? WHERE id = ?',
+        [body.status, sanitizePlainText(body.note, 240), nowIso(), ret.id],
+      );
+      writeAuditLog(db, {
+        correlationId: req.requestId,
+        actor: req.user,
+        action: `return.${body.status}`,
+        entityType: 'return',
+        entityId: ret.id,
+        metadata: { note: body.note },
+      });
+      return sendSuccess(res, { id: ret.id, status: body.status });
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // 12. Admin Promotions Management, Settlement Payout & Job Recovery
+  // ---------------------------------------------------------------------------
+  router.get('/admin/promotions', requireAuth, requireRoles('admin', 'support_agent'), (_req, res) => {
+    return sendSuccess(res, db.all('SELECT * FROM promotions ORDER BY starts_at DESC'));
+  });
+
+  router.post(
+    '/admin/promotions',
+    requireAuth,
+    requireRoles('admin'),
+    asyncHandler((req, res) => {
+      const body = z
+        .object({
+          code: z.string().min(3).max(32),
+          title: z.string().min(3).max(120),
+          discountType: z.enum(['percentage', 'fixed']),
+          discountValue: z.number().int().positive(),
+          minSubtotalCents: z.number().int().min(0).default(0),
+          maxDiscountCents: z.number().int().positive().nullable().optional(),
+          usageLimit: z.number().int().positive().nullable().optional(),
+          perUserLimit: z.number().int().positive().default(1),
+        })
+        .parse(req.body);
+      const id = newId();
+      const code = body.code.trim().toUpperCase();
+      const starts = new Date(Date.now() - 60_000).toISOString();
+      const ends = new Date(Date.now() + 365 * 86400_000).toISOString();
+      db.run(
+        `INSERT INTO promotions (id, code, title, discount_type, discount_value, min_subtotal_cents, max_discount_cents, usage_limit, per_user_limit, used_count, starts_at, ends_at, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
+        [
+          id,
+          code,
+          sanitizePlainText(body.title, 120),
+          body.discountType,
+          body.discountValue,
+          body.minSubtotalCents,
+          body.maxDiscountCents ?? null,
+          body.usageLimit ?? null,
+          body.perUserLimit,
+          starts,
+          ends,
+        ],
+      );
+      return sendSuccess(res, { id, code }, 201);
+    }),
+  );
+
+  router.patch(
+    '/admin/promotions/:id',
+    requireAuth,
+    requireRoles('admin'),
+    asyncHandler((req, res) => {
+      const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
+      const updated = db.run('UPDATE promotions SET is_active = ? WHERE id = ?', [isActive ? 1 : 0, req.params.id]);
+      if (updated.changes === 0) throw Errors.notFound('Promotion not found');
+      return sendSuccess(res, { id: req.params.id, isActive });
+    }),
+  );
+
+  router.post(
+    '/admin/settlements/:id/pay',
+    requireAuth,
+    requireRoles('admin'),
+    asyncHandler((req, res) => {
+      const s = db.get<{ id: string; status: string }>('SELECT id, status FROM settlements WHERE id = ?', [req.params.id]);
+      if (!s) throw Errors.notFound('Settlement not found');
+      const ts = nowIso();
+      db.run(`UPDATE settlements SET status = 'paid', paid_at = ? WHERE id = ?`, [ts, s.id]);
+      writeAuditLog(db, {
+        correlationId: req.requestId,
+        actor: req.user,
+        action: 'settlement.paid',
+        entityType: 'settlement',
+        entityId: s.id,
+      });
+      return sendSuccess(res, { id: s.id, status: 'paid', paidAt: ts });
+    }),
+  );
+
+  router.post(
+    '/admin/jobs/:id/retry',
+    requireAuth,
+    requireRoles('admin'),
+    asyncHandler((req, res) => {
+      const job = db.get<{ id: string }>('SELECT id FROM job_queue WHERE id = ?', [req.params.id]);
+      if (!job) throw Errors.notFound('Job not found');
+      const ts = nowIso();
+      db.run(
+        `UPDATE job_queue SET status = 'pending', next_run_at = ?, last_error = NULL, updated_at = ? WHERE id = ?`,
+        [ts, ts, job.id],
+      );
+      return sendSuccess(res, { id: job.id, status: 'pending' });
+    }),
+  );
 
   return router;
 }

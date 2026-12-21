@@ -4,7 +4,7 @@ import { use, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Star, ShoppingBag, AlertTriangle } from 'lucide-react';
-import { apiFetch, formatMoney } from '@/lib/api';
+import { apiFetch, FALLBACK_PRODUCT_IMAGE, formatMoney } from '@/lib/api';
 import { useAuth } from '@/components/Providers';
 
 interface ProductDetail {
@@ -51,6 +51,12 @@ export default function ProductDetailPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [revRating, setRevRating] = useState(5);
+  const [revTitle, setRevTitle] = useState('');
+  const [revComment, setRevComment] = useState('');
+  const [revNotice, setRevNotice] = useState<string | null>(null);
+  const [revError, setRevError] = useState<string | null>(null);
+
   const query = useQuery({
     queryKey: ['product', slug],
     queryFn: () => apiFetch<ProductDetail>(`/products/${slug}`),
@@ -80,6 +86,34 @@ export default function ProductDetailPage({
     }
   }
 
+  async function submitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!product) return;
+    setRevError(null);
+    setRevNotice(null);
+    if (!user) {
+      setRevError('Please sign in to submit a review.');
+      return;
+    }
+    try {
+      await apiFetch(`/products/${product.id}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify({
+          rating: revRating,
+          title: revTitle.trim(),
+          comment: revComment.trim(),
+        }),
+      });
+      setRevTitle('');
+      setRevComment('');
+      setRevNotice('Review published! Thank you for your feedback.');
+      qc.invalidateQueries({ queryKey: ['product', slug] });
+      qc.invalidateQueries({ queryKey: ['products'] });
+    } catch (err) {
+      setRevError((err as Error).message);
+    }
+  }
+
   if (query.isLoading) {
     return <div className="h-96 animate-pulse rounded-3xl bg-white" />;
   }
@@ -105,13 +139,14 @@ export default function ProductDetailPage({
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
         <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          {product.imageUrl && (
-            <img
-              src={product.imageUrl}
-              alt={product.title}
-              className="aspect-square w-full object-cover"
-            />
-          )}
+          <img
+            src={product.imageUrl || FALLBACK_PRODUCT_IMAGE}
+            alt={product.title}
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
+            }}
+            className="aspect-square w-full object-cover"
+          />
         </div>
 
         <div className="space-y-6">
@@ -168,19 +203,11 @@ export default function ProductDetailPage({
               </div>
 
               <div className="flex items-center gap-4 text-xs text-slate-600">
-                <span>
-                  On hand: <strong className="text-slate-900">{activeVariant.onHandQty}</strong>
-                </span>
-                <span>
-                  Reserved: <strong className="text-amber-700">{activeVariant.reservedQty}</strong>
-                </span>
+                <span>On hand: <strong className="text-slate-900">{activeVariant.onHandQty}</strong></span>
+                <span>Reserved: <strong className="text-amber-700">{activeVariant.reservedQty}</strong></span>
                 <span>
                   Available:{' '}
-                  <strong
-                    className={
-                      activeVariant.availableQty <= 1 ? 'text-red-600' : 'text-emerald-700'
-                    }
-                  >
+                  <strong className={activeVariant.availableQty <= 1 ? 'text-red-600' : 'text-emerald-700'}>
                     {activeVariant.availableQty}
                   </strong>
                 </span>
@@ -210,9 +237,7 @@ export default function ProductDetailPage({
               {notice && (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
                   <CheckCircle2 className="h-4 w-4" /> {notice}{' '}
-                  <Link href="/cart" className="ml-auto underline">
-                    Go to cart
-                  </Link>
+                  <Link href="/cart" className="ml-auto underline">Go to cart</Link>
                 </div>
               )}
               {error && (
@@ -225,29 +250,72 @@ export default function ProductDetailPage({
         </div>
       </div>
 
-      {/* Reviews */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900">Customer Reviews</h2>
-        {product.reviews.length === 0 ? (
-          <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-            No reviews yet for this product.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {product.reviews.map((r) => (
-              <div key={r.id} className="rounded-2xl border border-slate-200 bg-white p-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-900">{r.title}</span>
-                  <span className="text-xs font-semibold text-amber-600">{'★'.repeat(r.rating)}</span>
+      {/* Reviews + Submit Form */}
+      <section className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <h2 className="text-xl font-bold text-slate-900">Customer Reviews</h2>
+          {product.reviews.length === 0 ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+              No reviews yet for this product. Be the first to share your experience!
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {product.reviews.map((r) => (
+                <div key={r.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-900">{r.title}</span>
+                    <span className="text-xs font-semibold text-amber-600">{'★'.repeat(r.rating)}</span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">{r.comment}</p>
+                  <p className="mt-3 text-xs text-slate-400">
+                    {r.authorName} {r.isVerified ? '· Verified Buyer' : ''}
+                  </p>
                 </div>
-                <p className="mt-2 text-sm text-slate-600">{r.comment}</p>
-                <p className="mt-3 text-xs text-slate-400">
-                  {r.authorName} {r.isVerified ? '· Verified Buyer' : ''}
-                </p>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={submitReview} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm h-fit">
+          <h3 className="text-base font-bold text-slate-900">Write a Review</h3>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Rating</label>
+            <select
+              value={revRating}
+              onChange={(e) => setRevRating(Number(e.target.value))}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            >
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>{n} Star{n > 1 ? 's' : ''}</option>
+              ))}
+            </select>
           </div>
-        )}
+          <input
+            required
+            minLength={2}
+            placeholder="Review headline"
+            value={revTitle}
+            onChange={(e) => setRevTitle(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <textarea
+            required
+            minLength={4}
+            rows={3}
+            placeholder="Share what you liked or disliked..."
+            value={revComment}
+            onChange={(e) => setRevComment(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          {revNotice && <p className="rounded-xl bg-emerald-50 p-2.5 text-xs text-emerald-700">{revNotice}</p>}
+          {revError && <p className="rounded-xl bg-red-50 p-2.5 text-xs text-red-700">{revError}</p>}
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white hover:bg-brand-600"
+          >
+            Submit Review
+          </button>
+        </form>
       </section>
     </div>
   );
