@@ -1,0 +1,6 @@
+# Default reviewers for MarketSphere (Assessment 10)
+* @marketsphere/core-maintainers
+/database/migrations/ @marketsphere/db-owners @marketsphere/core-maintainers
+/prompts/ @marketsphere/ai-owners @marketsphere/security-reviewers
+/services/ai-engine/eval/ @marketsphere/ai-owners
+/.github/workflows/ @marketsphere/devops-owners

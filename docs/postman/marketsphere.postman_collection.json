@@ -1,0 +1,67 @@
+{
+  "info": {
+    "name": "MarketSphere API Collection (Project 04)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "aiUrl", "value": "http://localhost:8000/api/v1" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth Login (Customer)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"email\":\"alice@customer.example\",\"password\":\"Password123!\"}" },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "List Products",
+      "request": { "method": "GET", "url": "{{baseUrl}}/products?sort=featured" }
+    },
+    {
+      "name": "Checkout (Atomic Reservation)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "postman-chk-001" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"items\":[{\"variantId\":\"60000000-0000-4000-8000-000000000001\",\"qty\":1}],\"promotionCode\":\"WELCOME10\",\"shippingAddress\":{\"fullName\":\"Alice Carter\",\"line1\":\"742 Evergreen Terrace\",\"city\":\"Seattle\",\"state\":\"WA\",\"postalCode\":\"98101\",\"country\":\"US\"}}"
+        },
+        "url": "{{baseUrl}}/checkout"
+      }
+    },
+    {
+      "name": "AI Assistant (Grounded)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"query\":\"What is the return policy?\"}" },
+        "url": "{{baseUrl}}/ai/assistant"
+      }
+    },
+    {
+      "name": "FastAPI Recommendations",
+      "request": { "method": "GET", "url": "{{aiUrl}}/recommendations?user_id=guest&limit=4" }
+    },
+    {
+      "name": "FastAPI Agent Workflow Start",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"order_id\":\"MS-2026-DEMO0001\",\"requested_refund_cents\":12000,\"reason\":\"Defective unit\",\"initiator_role\":\"support_agent\",\"idempotency_key\":\"pm-agent-001\"}"
+        },
+        "url": "{{aiUrl}}/agent/runs"
+      }
+    }
+  ]
+}
