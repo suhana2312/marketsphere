@@ -54,14 +54,11 @@ services:
           name: marketsphere-ai-engine
           envVarKey: AI_INTERNAL_TOKEN
       - key: AI_ENGINE_URL
-        fromService:
-          type: web
-          name: marketsphere-ai-engine
-          property: hostport
+        value: https://marketsphere-ai-engine-uumm.onrender.com
       - key: AI_ENABLED
         value: "true"
       - key: WEB_ORIGIN
-        value: "*"
+        value: https://marketsphere-web-uumm.onrender.com
 
   - type: web
     name: marketsphere-web
