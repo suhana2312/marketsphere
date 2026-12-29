@@ -73,6 +73,18 @@ export function createApp(db: MarketDatabase, config: AppConfig): AppContext {
   });
 
   // Liveness, readiness, and Prometheus metrics
+  app.get('/', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'marketsphere-api',
+      status: 'healthy',
+      health: '/health',
+      ready: '/ready',
+      metrics: '/metrics',
+      apiBase: '/api/v1',
+    });
+  });
+
   app.get('/health', (_req, res) => {
     res.json({
       ok: true,

@@ -71,6 +71,18 @@ async def correlation_and_metrics(request: Request, call_next):
     return response
 
 
+@app.get("/")
+async def root() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "service": "marketsphere-ai-engine",
+        "status": "healthy",
+        "docs": "/docs",
+        "health": "/health",
+        "ready": "/ready",
+    }
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     return {

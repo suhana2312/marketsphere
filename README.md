@@ -100,3 +100,6 @@ python services/ai-engine/eval/run_eval.py
 | 15 | Incident Simulation, Capstone & RCA Report | `docs/incidents/rca-report.md`, `apps/api/tests/commerce.test.ts` |
 
 See [`docs/known-limitations.md`](docs/known-limitations.md) for transparent notes on sandbox/mocked components vs. Docker/PostgreSQL production targets.
+
+## Maintainer
+- **Suhana Krishna** ([@suhana2312](https://github.com/suhana2312))

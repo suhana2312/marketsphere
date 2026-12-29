@@ -7,6 +7,9 @@ info:
     catalog, variants/SKUs, cart, atomic checkout, orders, partial fulfillment,
     HMAC-verified webhooks, refunds, settlements, tenant-scoped AI retrieval,
     and recommendations.
+  contact:
+    name: Suhana Krishna
+    url: https://github.com/suhana2312
 servers:
   - url: http://localhost:4000/api/v1
     description: Local development

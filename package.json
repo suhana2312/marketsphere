@@ -3,6 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "description": "MarketSphere — Multi-Vendor Commerce, Inventory & Order Platform (Project 04)",
+  "author": "Suhana Krishna <krishnasuhana2316@gmail.com>",
+  "homepage": "https://marketsphere-web-uumm.onrender.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suhana2312/marketsphere.git"
+  },
   "workspaces": [
     "apps/api",
     "apps/web"
